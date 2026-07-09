@@ -1,0 +1,677 @@
+<!DOCTYPE html><html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Push It Gang — Finaler Cast</title></head>
+<body style="background:#0b0e16;margin:0;padding:16px;font-family:system-ui">
+<h1 style="color:#f1c86b;font-family:Impact;letter-spacing:.04em">PUSH IT GANG — FINALER CAST (namensbasiert + 3D)</h1>
+<div id="out"></div>
+<script>
+function shade(hex, f) {
+  const n = parseInt(hex.slice(1), 16);
+  const c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(v => Math.max(0, Math.min(255, Math.round(v * f))));
+  return '#' + c.map(v => v.toString(16).padStart(2, '0')).join('');
+}
+function hashCode(str) { let h = 0; for (let i = 0; i < str.length; i++) { h = ((h << 5) - h + str.charCodeAt(i)) | 0; } return Math.abs(h); }
+function srand(seed) { let s = seed % 2147483647; if (s <= 0) s += 2147483646; return () => (s = s * 16807 % 2147483647) / 2147483647; }
+
+// ---- Parametrische Silhouetten (jedes Monster eine eigene Form) ----
+function silhouette(kind, seed) {
+  const rnd = srand(seed + 7);
+  const cx = 60, cy = 62, N = 26;
+  const pts = [];
+  for (let i = 0; i < N; i++) {
+    const a = (i / N) * Math.PI * 2 - Math.PI / 2;
+    let rx = 40, ry = 44;
+    let r = 1;
+    const bottom = Math.sin(a) > 0.25;
+    if (kind === 'spiky') r = 1 + (i % 2 === 0 ? 0.16 + rnd() * 0.1 : -0.06);
+    else if (kind === 'fur') r = 1 + (i % 2 === 0 ? 0.09 : -0.03) + rnd() * 0.04;
+    else if (kind === 'drip') r = bottom ? 1 + (i % 2 === 0 ? 0.14 + rnd() * 0.1 : -0.05) : 1 + (rnd() - 0.5) * 0.05;
+    else if (kind === 'lump') r = 1 + (rnd() - 0.5) * 0.16;
+    else r = 1 + (rnd() - 0.5) * 0.04; // round
+    pts.push([cx + Math.cos(a) * rx * r, cy + Math.sin(a) * ry * r]);
+  }
+  if (kind === 'spiky' || kind === 'drip') {
+    // harte Kanten fuer Zacken/Tropfen
+    return 'M' + pts.map(p => p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' L') + ' Z';
+  }
+  // weiche Kurve durch Mittelpunkte (round/lump) bzw. Bogen-Bumps (fur)
+  let d = '';
+  for (let i = 0; i < N; i++) {
+    const p = pts[i], q = pts[(i + 1) % N];
+    const mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2;
+    if (i === 0) d = `M${mx.toFixed(1)} ${my.toFixed(1)} `;
+    const r = pts[(i + 1) % N], s = pts[(i + 2) % N];
+    const nx = (r[0] + s[0]) / 2, ny = (r[1] + s[1]) / 2;
+    d += `Q${r[0].toFixed(1)} ${r[1].toFixed(1)} ${nx.toFixed(1)} ${ny.toFixed(1)} `;
+  }
+  return d + 'Z';
+}
+const HOOD_BODY = 'M60 12 C82 14 90 34 90 58 L90 102 L30 102 L30 58 C30 34 38 14 60 12 Z';
+
+// ---- Gesichter ----
+function eyesAngryBig(c1, deep, dx, y, r, tilt) {
+  // grosse weisse Augen mit farbigem Ring + wuetendes Lid (Keil in Koerperfarbe)
+  return `
+  <g transform="rotate(${-tilt} ${60 - dx} ${y})">
+    <ellipse cx="${60 - dx}" cy="${y}" rx="${r + 2.5}" ry="${r + 3.5}" fill="${deep}"/>
+    <ellipse cx="${60 - dx}" cy="${y}" rx="${r}" ry="${r + 1}" fill="#fffdf5"/>
+    <circle cx="${60 - dx + 1}" cy="${y + 2}" r="${r * 0.52}" fill="#1a1224"/>
+    <circle cx="${60 - dx + 2.6}" cy="${y - 0.5}" r="${r * 0.16}" fill="#fff"/>
+    <path d="M${60 - dx - r - 3} ${y - r - 4} L${60 - dx + r + 3} ${y - r * 0.1} L${60 - dx + r + 3} ${y - r - 5} Z" fill="${c1}"/>
+  </g>
+  <g transform="rotate(${tilt} ${60 + dx} ${y})">
+    <ellipse cx="${60 + dx}" cy="${y}" rx="${r + 2.5}" ry="${r + 3.5}" fill="${deep}"/>
+    <ellipse cx="${60 + dx}" cy="${y}" rx="${r}" ry="${r + 1}" fill="#fffdf5"/>
+    <circle cx="${60 + dx - 1}" cy="${y + 2}" r="${r * 0.52}" fill="#1a1224"/>
+    <circle cx="${60 + dx + 0.8}" cy="${y - 0.5}" r="${r * 0.16}" fill="#fff"/>
+    <path d="M${60 + dx + r + 3} ${y - r - 4} L${60 + dx - r - 3} ${y - r * 0.1} L${60 + dx - r - 3} ${y - r - 5} Z" fill="${c1}"/>
+  </g>`;
+}
+function eyesSlit(accent, dx, y) {
+  return `
+  <path d="M${60 - dx - 9} ${y - 2} Q${60 - dx} ${y - 8} ${60 - dx + 8} ${y + 3} Q${60 - dx - 2} ${y + 5} ${60 - dx - 9} ${y - 2} Z" fill="${accent}"/>
+  <path d="M${60 + dx + 9} ${y - 2} Q${60 + dx} ${y - 8} ${60 + dx - 8} ${y + 3} Q${60 + dx + 2} ${y + 5} ${60 + dx + 9} ${y - 2} Z" fill="${accent}"/>`;
+}
+function eyesCute(accent, dx, y, r) {
+  return `
+  <circle cx="${60 - dx}" cy="${y}" r="${r}" fill="#fffdf5"/>
+  <circle cx="${60 + dx}" cy="${y}" r="${r}" fill="#fffdf5"/>
+  <circle cx="${60 - dx + 1}" cy="${y + 1}" r="${r * 0.62}" fill="${accent}"/>
+  <circle cx="${60 + dx - 1}" cy="${y + 1}" r="${r * 0.62}" fill="${accent}"/>
+  <circle cx="${60 - dx + 1}" cy="${y + 1}" r="${r * 0.3}" fill="#1a1224"/>
+  <circle cx="${60 + dx - 1}" cy="${y + 1}" r="${r * 0.3}" fill="#1a1224"/>
+  <circle cx="${60 - dx + 3}" cy="${y - 2}" r="${r * 0.16}" fill="#fff"/>
+  <circle cx="${60 + dx + 1}" cy="${y - 2}" r="${r * 0.16}" fill="#fff"/>`;
+}
+function eyeCyclops(accent, deep, y, r) {
+  return `
+  <circle cx="60" cy="${y}" r="${r + 3}" fill="${deep}"/>
+  <circle cx="60" cy="${y}" r="${r}" fill="#fffdf5"/>
+  <circle cx="60" cy="${y + 1}" r="${r * 0.62}" fill="${accent}"/>
+  <circle cx="60" cy="${y + 1}" r="${r * 0.3}" fill="#1a1224"/>
+  <circle cx="${60 + r * 0.3}" cy="${y - r * 0.3}" r="${r * 0.14}" fill="#fff"/>`;
+}
+function eyesVisor(glow, y) {
+  return `
+  <rect x="34" y="${y - 8}" width="52" height="17" rx="8" fill="#141827"/>
+  <rect x="42" y="${y - 3.5}" width="12" height="8" rx="2" fill="${glow}"/>
+  <rect x="66" y="${y - 3.5}" width="12" height="8" rx="2" fill="${glow}"/>`;
+}
+function mouthJagged(deep, y, w, h) {
+  const x0 = 60 - w / 2, x1 = 60 + w / 2;
+  let teethTop = `M${x0 + 2} ${y + 1} `, n = 5, step = (w - 4) / n;
+  for (let i = 0; i < n; i++) teethTop += `L${(x0 + 2 + step * (i + 0.5)).toFixed(1)} ${y + h * 0.44} L${(x0 + 2 + step * (i + 1)).toFixed(1)} ${y + 1} `;
+  let teethBot = `M${x0 + 5} ${y + h - 1} `; const n2 = 4, step2 = (w - 10) / n2;
+  for (let i = 0; i < n2; i++) teethBot += `L${(x0 + 5 + step2 * (i + 0.5)).toFixed(1)} ${y + h * 0.62} L${(x0 + 5 + step2 * (i + 1)).toFixed(1)} ${y + h - 1} `;
+  return `
+  <path d="M${x0} ${y} Q60 ${y - 4} ${x1} ${y} Q${x1 + 3} ${y + h / 2} ${x1 - 3} ${y + h} Q60 ${y + h + 4} ${x0 + 3} ${y + h} Q${x0 - 3} ${y + h / 2} ${x0} ${y} Z" fill="#2a1230"/>
+  <path d="${teethTop} Z" fill="#fffdf5"/>
+  <path d="${teethBot} Z" fill="#fffdf5"/>`;
+}
+function mouthFangGrin(deep, y, w) {
+  const x0 = 60 - w / 2, x1 = 60 + w / 2;
+  return `
+  <path d="M${x0} ${y} Q60 ${y + 12} ${x1} ${y} Q60 ${y + 5} ${x0} ${y} Z" fill="#2a1230"/>
+  <path d="M${x0 + 5} ${y + 1.5} L${x0 + 9} ${y + 9} L${x0 + 13} ${y + 2.5} Z" fill="#fffdf5"/>
+  <path d="M${x1 - 5} ${y + 1.5} L${x1 - 9} ${y + 9} L${x1 - 13} ${y + 2.5} Z" fill="#fffdf5"/>`;
+}
+function mouthSmileFangs(deep, y, w) {
+  return `
+  <path d="M${60 - w / 2} ${y} Q60 ${y + 7} ${60 + w / 2} ${y}" fill="none" stroke="${deep}" stroke-width="3" stroke-linecap="round"/>
+  <path d="M${60 - w / 4} ${y + 2.4} L${60 - w / 4 + 3} ${y + 8.5} L${60 - w / 4 + 6} ${y + 3.4} Z" fill="#fffdf5"/>
+  <path d="M${60 + w / 4} ${y + 2.4} L${60 + w / 4 - 3} ${y + 8.5} L${60 + w / 4 - 6} ${y + 3.4} Z" fill="#fffdf5"/>`;
+}
+function mouthUnderbite(deep, y, w) {
+  return `
+  <path d="M${60 - w / 2} ${y + 6} Q60 ${y - 2} ${60 + w / 2} ${y + 6} L${60 + w / 2} ${y + 10} L${60 - w / 2} ${y + 10} Z" fill="${shade(deep, 0.75)}"/>
+  <path d="M${60 - w / 2 + 4} ${y + 6} L${60 - w / 2 + 7} ${y} L${60 - w / 2 + 10} ${y + 6} Z" fill="#fffdf5"/>
+  <path d="M${60 + w / 2 - 4} ${y + 6} L${60 + w / 2 - 7} ${y} L${60 + w / 2 - 10} ${y + 6} Z" fill="#fffdf5"/>`;
+}
+function mouthPixel(y) {
+  return `<g fill="#141827"><rect x="46" y="${y}" width="7" height="6"/><rect x="56" y="${y}" width="7" height="6"/><rect x="66" y="${y}" width="7" height="6"/><rect x="51" y="${y + 5}" width="7" height="5"/><rect x="61" y="${y + 5}" width="7" height="5"/></g>`;
+}
+
+// ---- Gliedmassen ----
+function armsClaw(deep, up) {
+  if (up) return `
+  <path d="M28 62 Q14 52 15 38 L21 40 Q20 52 32 58 Z" fill="${deep}"/>
+  <path d="M16 40 L10 30 L18 35 L16 26 L22 34 L26 27 L23 39 Z" fill="${deep}"/>
+  <path d="M92 62 Q106 52 105 38 L99 40 Q100 52 88 58 Z" fill="${deep}"/>
+  <path d="M104 40 L110 30 L102 35 L104 26 L98 34 L94 27 L97 39 Z" fill="${deep}"/>`;
+  return `
+  <path d="M27 66 Q14 74 15 88 L21 86 Q21 76 32 71 Z" fill="${deep}"/>
+  <path d="M16 86 L10 96 L18 91 L17 100 L23 92 L27 99 L23 87 Z" fill="${deep}"/>
+  <path d="M93 66 Q106 74 105 88 L99 86 Q99 76 88 71 Z" fill="${deep}"/>
+  <path d="M104 86 L110 96 L102 91 L103 100 L97 92 L93 99 L97 87 Z" fill="${deep}"/>`;
+}
+function armsStub(deep) {
+  return `<ellipse cx="24" cy="72" rx="9" ry="13" fill="${deep}" transform="rotate(22 24 72)"/>
+  <ellipse cx="96" cy="72" rx="9" ry="13" fill="${deep}" transform="rotate(-22 96 72)"/>`;
+}
+function feetFlat(deep) {
+  return `<path d="M38 100 L54 100 L52 110 L36 110 Z" fill="${deep}"/>
+  <path d="M66 100 L82 100 L84 110 L68 110 Z" fill="${deep}"/>`;
+}
+
+// ---- Kopf-Aufsaetze ----
+function topHorns(deep) {
+  return `<path d="M34 30 Q22 22 22 8 Q34 14 40 26 Z" fill="${deep}"/>
+  <path d="M86 30 Q98 22 98 8 Q86 14 80 26 Z" fill="${deep}"/>`;
+}
+function topAntennae(deep, accent) {
+  return `<path d="M44 26 Q34 12 20 12" fill="none" stroke="${deep}" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="19" cy="12" r="5" fill="${accent}"/>
+  <path d="M76 26 Q86 12 100 12" fill="none" stroke="${deep}" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="101" cy="12" r="5" fill="${accent}"/>`;
+}
+function topBatWings(deep) {
+  return `<path d="M26 58 Q2 42 4 20 Q16 28 20 36 Q22 28 30 26 Q26 40 30 52 Z" fill="${deep}"/>
+  <path d="M94 58 Q118 42 116 20 Q104 28 100 36 Q98 28 90 26 Q94 40 90 52 Z" fill="${deep}"/>`;
+}
+function topEars(c1, deep) {
+  return `<path d="M34 30 L26 8 L48 20 Z" fill="${c1}"/><path d="M34 26 L30 13 L42 20 Z" fill="${deep}"/>
+  <path d="M86 30 L94 8 L72 20 Z" fill="${c1}"/><path d="M86 26 L90 13 L78 20 Z" fill="${deep}"/>`;
+}
+function topHair(accent) {
+  return `<path d="M42 26 L44 8 L52 22 L58 4 L64 22 L72 7 L76 24 L80 12 L82 27 Q60 16 42 26 Z" fill="${accent}"/>`;
+}
+
+// ---- Props ----
+function propBowtie(accent) {
+  return `<path d="M60 92 L42 84 L42 100 Z" fill="${accent}"/><path d="M60 92 L78 84 L78 100 Z" fill="${accent}"/>
+  <circle cx="60" cy="92" r="5" fill="${shade(accent, 0.7)}"/>`;
+}
+function propFlower(accent) {
+  return `<path d="M74 22 Q76 12 72 6" stroke="#4fae62" stroke-width="3" fill="none" stroke-linecap="round"/>
+  <g fill="${accent}"><circle cx="72" cy="4" r="3.4"/><circle cx="67" cy="7" r="3.4"/><circle cx="77" cy="7" r="3.4"/><circle cx="69" cy="12" r="3.4"/><circle cx="75" cy="12" r="3.4"/></g>
+  <circle cx="72" cy="8" r="3" fill="#ffd23f"/>`;
+}
+function propMask(accent, y) {
+  return `<path d="M26 ${y - 8} Q60 ${y - 16} 94 ${y - 8} L94 ${y + 10} Q60 ${y + 2} 26 ${y + 10} Z" fill="#243052"/>
+  <path d="M56 ${y - 6} L50 ${y + 2} L55 ${y + 2} L51 ${y + 9} L62 ${y - 1} L57 ${y - 1} L62 ${y - 7} Z" fill="${accent}"/>`;
+}
+function propPharaohHat(accent) {
+  return `<path d="M34 34 Q34 6 60 6 Q86 6 86 34 L82 38 Q60 30 38 38 Z" fill="#27447a"/>
+  <g fill="${accent}"><path d="M44 33 Q44 12 52 9 L52 31 Z"/><path d="M60 30 L60 6 Q64 6 68 8 L68 31 Z"/><path d="M76 33 Q78 20 74 11 L80 16 Q84 26 82 35 Z"/></g>
+  <rect x="36" y="34" width="48" height="7" rx="3.5" fill="${accent}"/>`;
+}
+function propCaptainHat() {
+  return `<path d="M32 30 Q60 18 88 30 L84 18 Q60 6 36 18 Z" fill="#eef4fb"/>
+  <path d="M30 30 Q60 20 90 30 L90 37 Q60 27 30 37 Z" fill="#27447a"/>
+  <circle cx="60" cy="24" r="4.5" fill="#f4c95d"/>`;
+}
+function propConductorHat(accent) {
+  return `<rect x="40" y="8" width="40" height="18" rx="3" fill="#332b52"/>
+  <path d="M32 28 Q60 20 88 28 L88 34 Q60 26 32 34 Z" fill="#332b52"/>
+  <rect x="40" y="17" width="40" height="5" fill="${accent}"/>`;
+}
+function propHeadband(y) {
+  return `<path d="M24 ${y} Q60 ${y - 12} 96 ${y} L96 ${y + 9} Q60 ${y - 3} 24 ${y + 9} Z" fill="#3c4358"/>
+  <circle cx="42" cy="${y + 1}" r="2.6" fill="#cdd5e6"/><circle cx="60" cy="${y - 2.5}" r="2.6" fill="#cdd5e6"/><circle cx="78" cy="${y + 1}" r="2.6" fill="#cdd5e6"/>`;
+}
+function propCrown(accent) {
+  return `<path d="M38 24 L42 6 L52 18 L60 4 L68 18 L78 6 L82 24 Q60 15 38 24 Z" fill="${accent}"/>
+  <circle cx="43" cy="13" r="2.2" fill="#e14b3f"/><circle cx="60" cy="11" r="2.2" fill="#3d7bd6"/><circle cx="77" cy="13" r="2.2" fill="#4fae62"/>`;
+}
+function propGloves() {
+  return `<circle cx="16" cy="52" r="12" fill="#d8483e"/><path d="M9 56 Q16 61 23 56 Q16 58 9 56 Z" fill="#8f2018"/><circle cx="12" cy="47" r="3" fill="#ff9d94"/>
+  <circle cx="104" cy="52" r="12" fill="#d8483e"/><path d="M97 56 Q104 61 111 56 Q104 58 97 56 Z" fill="#8f2018"/><circle cx="100" cy="47" r="3" fill="#ff9d94"/>`;
+}
+function propBeard(y) {
+  return `<path d="M40 ${y} L45 ${y + 16} L50 ${y + 2} L55 ${y + 20} L60 ${y + 3} L65 ${y + 20} L70 ${y + 2} L75 ${y + 16} L80 ${y} Q60 ${y + 8} 40 ${y} Z" fill="#e8f6fb"/>`;
+}
+function propLeaves() {
+  return `<path d="M40 24 Q32 10 44 6 Q50 14 48 24 Z" fill="#4fae62"/>
+  <path d="M80 24 Q88 10 76 6 Q70 14 72 24 Z" fill="#4fae62"/>
+  <path d="M58 20 Q60 4 72 4 Q68 14 62 22 Z" fill="#6fcf82"/>`;
+}
+function propWings() {
+  return `<path d="M24 56 Q-2 46 2 22 Q14 30 18 40 Q20 30 28 28 Q24 42 28 52 Z" fill="#eef4fb"/>
+  <path d="M96 56 Q122 46 118 22 Q106 30 102 40 Q100 30 92 28 Q96 42 92 52 Z" fill="#eef4fb"/>`;
+}
+function propAntennaBolt(accent) {
+  return `<path d="M60 20 Q58 10 62 4" stroke="#3c4358" stroke-width="4" fill="none" stroke-linecap="round"/>
+  <circle cx="63" cy="4" r="5" fill="${accent}"/>`;
+}
+
+// ---- Schattierung (flat, im Koerper geclippt) ----
+function bodyShading(bodyPath, id, c1, kind) {
+  const sh = shade(c1, 0.8);
+  const dk = shade(c1, 0.62);
+  let inner = `<path d="M12 76 Q40 66 66 76 Q94 86 112 78 L112 120 L12 120 Z" fill="${sh}"/>`;
+  if (kind === 'drip') inner += `<path d="M40 76 L44 96 L48 76 Z M64 78 L68 100 L72 78 Z M84 74 L87 90 L90 74 Z" fill="${dk}"/>`;
+  if (kind === 'fur') inner += `<path d="M30 86 L34 78 L38 86 L42 78 L46 86 L50 78 L54 86 L58 78 L62 86 L66 78 L70 86 L74 78 L78 86 L82 78 L86 86 L90 78 L92 86 L92 120 L30 120 Z" fill="${dk}" opacity=".55"/>`;
+  return `<g clip-path="url(#clip_${id})">${inner}</g>`;
+}
+
+// =====================================================================
+const ARENA_THEMES = {
+  1:['#c98a52','#5a3a1f'], 2:['#e06f2f','#f1c86b'], 3:['#8a6ac9','#2a1c44'], 4:['#ff8a4d','#7a2412'],
+  5:['#a8d8ef','#2b5d7a'], 6:['#7dd68a','#1f5a34'], 7:['#b9aee0','#3a2f5c'], 8:['#ffd97a','#9b6a1f'],
+  9:['#66d0f0','#1f3f75'], 10:['#e8f0fa','#5a7ea8'], 11:['#ff8a4d','#5c1808'], 12:['#7fc4b0','#123a33'],
+  13:['#cfa8ef','#3a2452'], 14:['#b8a8c9','#241a2e'], 15:['#b0d05a','#3c4a10'], 16:['#e07a7a','#3a1220'],
+  17:['#a8d8ef','#123a4a'], 18:['#efc98a','#5a3a12'], 19:['#d6a84f','#3a2c12'], 20:['#5a8ac9','#0a1a33'],
+  21:['#efe08a','#3a3312'], 22:['#8a6ac9','#1a0a2e'], 23:['#c9bfa8','#2e2a1a'], 24:['#ef8a52','#2e0a1a'],
+  25:['#f1c86b','#b7352d']
+};
+const ACCENTS = ['#ffd23f', '#e14b3f', '#57c96b', '#4d9de0', '#ff5fa2', '#f4c95d'];
+
+function drawMonsterV4(o) {
+  const c1 = o.c1;
+  const deep = o.deep || shade(c1, 0.55);
+  const accent = o.accent || '#ffd23f';
+  const seed = hashCode(o.id);
+  const bodyPath = o.body === 'hood' ? HOOD_BODY : silhouette(o.body || 'round', seed);
+  const parts = [];
+  // hinten: Fluegel/Hoerner/Ohren/Fuehler/Haar
+  if (o.top === 'horns') parts.push(topHorns(deep));
+  else if (o.top === 'antennae') parts.push(topAntennae(deep, accent));
+  else if (o.top === 'wings') parts.push(topBatWings(deep));
+  else if (o.top === 'ears') parts.push(topEars(c1, deep));
+  else if (o.top === 'hair') parts.push(topHair(accent));
+  else if (o.top === 'stormWings') parts.push(propWings());
+  else if (o.top === 'bolt') parts.push(propAntennaBolt(accent));
+  // Arme/Fuesse hinter dem Koerper
+  if (o.arms === 'claw') parts.push(armsClaw(deep, o.armPose !== 'down'));
+  else if (o.arms === 'stub') parts.push(armsStub(deep));
+  if (o.feet !== false) parts.push(feetFlat(deep));
+  // Koerper
+  parts.push(`<path d="${bodyPath}" fill="url(#bg_${o.id})"/>`);
+  parts.push(bodyShading(bodyPath, o.id, c1, o.body));
+  parts.push(`<g clip-path="url(#clip_${o.id})"><ellipse cx="42" cy="34" rx="24" ry="14" fill="rgba(255,255,255,.22)" transform="rotate(-18 42 34)"/></g>`);
+  // Arten-Extras HINTER dem Koerper
+  for (const ex of (o.extras || [])) {
+    if (ex === 'wingsSide') parts.splice(1, 0, partWingsSide(c1));
+    else if (ex === 'spiderLegs') parts.splice(1, 0, partSpiderLegs(deep));
+    else if (ex === 'tail') parts.splice(1, 0, partTail(deep));
+    else if (ex === 'tentacles') parts.splice(1, 0, partTentacles(c1, deep));
+    else if (ex === 'earsRound') parts.splice(1, 0, partEarsRound(c1, deep));
+    else if (ex === 'pigtails') parts.splice(1, 0, partPigtails(c1, deep));
+    else if (ex === 'iceSpikes') parts.splice(1, 0, partIceSpikes());
+    else if (ex === 'crystals') parts.splice(1, 0, partCrystals(accent));
+    else if (ex === 'flames') parts.splice(1, 0, partFlames());
+  }
+    // Maske liegt UNTER den Augen (Augen schauen durch den Sehschlitz)
+  if ((o.props || []).includes('mask')) parts.push(propMask(accent, o.eyeY || 50));
+  // Gesicht
+  const ey = o.eyeY || 50;
+  if (o.eyes === 'slit') parts.push(`<g filter=\"url(#gl_${o.id})\">` + eyesSlit(o.eyeColor || accent, o.eyeDx || 15, ey) + '</g>');
+  else if (o.eyes === 'cute') parts.push(eyesCute(o.eyeColor || accent, o.eyeDx || 14, ey, o.eyeR || 9));
+  else if (o.eyes === 'cyclops') parts.push(eyeCyclops(o.eyeColor || accent, deep, ey, o.eyeR || 13));
+  else if (o.eyes === 'visor') parts.push(`<g filter=\"url(#gl_${o.id})\">` + eyesVisor(o.eyeColor || accent, ey) + '</g>');
+  else parts.push(eyesAngryBig(c1, deep, o.eyeDx || 15, ey, o.eyeR || 9, o.eyeTilt == null ? 10 : o.eyeTilt));
+  // Mund
+  const my = o.mouthY || (ey + 18);
+  if (o.mouth === 'jagged') parts.push(mouthJagged(deep, my - 4, o.mouthW || 34, 14));
+  else if (o.mouth === 'fangGrin') parts.push(mouthFangGrin(deep, my, o.mouthW || 34));
+  else if (o.mouth === 'smileFangs') parts.push(mouthSmileFangs(deep, my, o.mouthW || 24));
+  else if (o.mouth === 'underbite') parts.push(mouthUnderbite(deep, my - 3, o.mouthW || 28));
+  else if (o.mouth === 'pixel') parts.push(mouthPixel(my - 2));
+  // Arten-Extras VOR dem Gesicht
+  for (const ex of (o.extras || [])) {
+    if (ex === 'snout') parts.push(partSnout(deep, (o.eyeY || 50)));
+    else if (ex === 'beak') parts.push(partBeak('#f4a83d', (o.eyeY || 50)));
+    else if (ex === 'gear') parts.push(partGear(deep, accent));
+    else if (ex === 'cables') parts.push(partCables(deep, accent));
+    else if (ex === 'scarf') parts.push(partScarf(accent === '#ffd23f' ? '#e14b3f' : accent));
+    else if (ex === 'helmet') parts.push(partHelmet(c1, deep));
+    else if (ex === 'chain') parts.push(partChain(deep));
+  }
+  // Props (vorn)
+  for (const pr of (o.props || [])) {
+    if (pr === 'bowtie') parts.push(propBowtie(accent));
+    else if (pr === 'flower') parts.push(propFlower('#ff5fa2'));
+    else if (pr === 'mask') { /* bereits unter den Augen gezeichnet */ }
+    else if (pr === 'pharaoh') parts.push(propPharaohHat(accent));
+    else if (pr === 'captain') parts.push(propCaptainHat());
+    else if (pr === 'conductor') parts.push(propConductorHat(accent));
+    else if (pr === 'headband') parts.push(propHeadband(38));
+    else if (pr === 'crown') parts.push(propCrown('#f4c95d'));
+    else if (pr === 'gloves') parts.push(propGloves());
+    else if (pr === 'beard') parts.push(propBeard(o.mouthY ? o.mouthY + 4 : 72));
+    else if (pr === 'leaves') parts.push(propLeaves());
+  }
+  return `<svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <clipPath id="clip_${o.id}"><path d="${bodyPath}"/></clipPath>
+    <radialGradient id="bg_${o.id}" cx="38%" cy="26%" r="85%">
+      <stop offset="0%" stop-color="${shade(c1, 1.22)}"/>
+      <stop offset="55%" stop-color="${c1}"/>
+      <stop offset="100%" stop-color="${shade(c1, 0.8)}"/>
+    </radialGradient>
+    <filter id="gl_${o.id}" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="2.6" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <ellipse cx="60" cy="111" rx="30" ry="4.5" fill="rgba(8,6,18,.4)"/>
+  ${parts.join('\n')}
+</svg>`;
+}
+
+// ---- Generierte Gegner ----
+// ---- Arten-Teile: machen Gegner ihrem NAMEN entsprechend einzigartig ----
+function partSnout(deep, y) {
+  return `<ellipse cx="60" cy="${y + 12}" rx="12" ry="8.5" fill="${shade(deep, 1.5)}"/>
+  <ellipse cx="60" cy="${y + 10}" rx="4" ry="3" fill="#2a1a2e"/>
+  <path d="M40 ${y + 12} L24 ${y + 8} M40 ${y + 15} L25 ${y + 17} M80 ${y + 12} L96 ${y + 8} M80 ${y + 15} L95 ${y + 17}" stroke="rgba(240,235,245,.75)" stroke-width="1.6" stroke-linecap="round"/>`;
+}
+function partEarsRound(c1, deep) {
+  return `<circle cx="36" cy="20" r="11" fill="${c1}"/><circle cx="36" cy="21" r="6" fill="${deep}"/>
+  <circle cx="84" cy="20" r="11" fill="${c1}"/><circle cx="84" cy="21" r="6" fill="${deep}"/>`;
+}
+function partTail(deep) {
+  return `<path d="M96 92 Q116 88 114 70 Q112 60 104 58" fill="none" stroke="${deep}" stroke-width="6" stroke-linecap="round"/>`;
+}
+function partBeak(accent, y) {
+  return `<path d="M46 ${y + 8} L74 ${y + 8} L60 ${y + 24} Z" fill="${accent}"/>
+  <path d="M46 ${y + 8} L74 ${y + 8} L60 ${y + 14} Z" fill="${shade(accent, 0.78)}"/>`;
+}
+function partWingsSide(c1) {
+  return `<path d="M24 62 Q0 56 2 34 Q16 40 26 52 Z" fill="${shade(c1, 0.85)}"/>
+  <path d="M96 62 Q120 56 118 34 Q104 40 94 52 Z" fill="${shade(c1, 0.85)}"/>`;
+}
+function partSpiderLegs(deep) {
+  let s = '';
+  for (const [x0, dir] of [[30, -1], [90, 1]]) {
+    for (let k = 0; k < 3; k++) {
+      const y0 = 60 + k * 12;
+      s += `<path d="M${x0} ${y0} Q${x0 + dir * 24} ${y0 - 10} ${x0 + dir * 30} ${y0 + 12}" fill="none" stroke="${deep}" stroke-width="4.5" stroke-linecap="round"/>`;
+    }
+  }
+  return s;
+}
+function partGear(deep, accent) {
+  return `<g transform="translate(60 84)"><g fill="${deep}">
+  <circle r="11"/><rect x="-2.5" y="-16" width="5" height="8" rx="1"/><rect x="-2.5" y="8" width="5" height="8" rx="1"/>
+  <rect x="-16" y="-2.5" width="8" height="5" rx="1"/><rect x="8" y="-2.5" width="8" height="5" rx="1"/>
+  <rect x="-13.5" y="-13.5" width="6" height="6" rx="1" transform="rotate(45)"/><rect x="7.5" y="7.5" width="6" height="6" rx="1" transform="rotate(45)"/></g>
+  <circle r="5" fill="${accent}"/></g>`;
+}
+function partCables(deep, accent) {
+  return `<path d="M38 84 Q46 96 40 104 M60 88 Q60 100 66 106 M82 84 Q76 96 82 104" fill="none" stroke="${deep}" stroke-width="4.5" stroke-linecap="round"/>
+  <circle cx="40" cy="104" r="3.4" fill="${accent}"/><circle cx="66" cy="106" r="3.4" fill="${accent}"/><circle cx="82" cy="104" r="3.4" fill="${accent}"/>`;
+}
+function partScarf(accent) {
+  return `<path d="M30 66 Q60 78 90 66 L90 76 Q60 88 30 76 Z" fill="${accent}"/>
+  <path d="M84 74 L92 96 L80 92 Z" fill="${shade(accent, 0.8)}"/>`;
+}
+function partHelmet(c1, deep) {
+  return `<path d="M32 44 Q32 16 60 16 Q88 16 88 44 L82 44 Q82 22 60 22 Q38 22 38 44 Z" fill="${shade(deep, 1.3)}"/>
+  <path d="M56 16 L64 16 L64 40 L56 40 Z" fill="${shade(deep, 1.3)}"/>
+  <path d="M52 6 L60 0 L68 6 L60 12 Z" fill="#e14b3f"/>`;
+}
+function partIceSpikes() {
+  return `<path d="M38 26 L42 8 L48 24 Z M52 22 L58 2 L64 22 Z M68 24 L76 8 L80 26 Z" fill="#dff3fb"/>
+  <path d="M40 25 L42 12 L45 23 Z M55 21 L58 7 L61 21 Z" fill="#a5d8ec"/>`;
+}
+function partCrystals(accent) {
+  return `<path d="M40 26 L46 6 L52 24 Z" fill="${accent}"/><path d="M40 26 L46 6 L46 25 Z" fill="${shade(accent, 1.3)}"/>
+  <path d="M56 22 L64 2 L70 22 Z" fill="${accent}"/><path d="M56 22 L64 2 L63 22 Z" fill="${shade(accent, 1.3)}"/>
+  <path d="M74 26 L80 12 L84 26 Z" fill="${accent}"/>`;
+}
+function partChain(deep) {
+  return `<g fill="none" stroke="${shade(deep, 1.6)}" stroke-width="3.4">
+  <ellipse cx="38" cy="80" rx="5" ry="6.5" transform="rotate(24 38 80)"/><ellipse cx="50" cy="86" rx="5" ry="6.5" transform="rotate(10 50 86)"/>
+  <ellipse cx="62" cy="88" rx="5" ry="6.5"/><ellipse cx="74" cy="86" rx="5" ry="6.5" transform="rotate(-10 74 86)"/>
+  <ellipse cx="86" cy="80" rx="5" ry="6.5" transform="rotate(-24 86 80)"/></g>`;
+}
+function partPigtails(c1, deep) {
+  return `<circle cx="26" cy="34" r="9" fill="${deep}"/><circle cx="94" cy="34" r="9" fill="${deep}"/>
+  <path d="M22 26 L30 26 L26 18 Z" fill="#ff5fa2"/><path d="M90 26 L98 26 L94 18 Z" fill="#ff5fa2"/>`;
+}
+function partTentacles(c1, deep) {
+  return `<path d="M34 96 Q26 108 14 106 Q24 102 26 94 Z" fill="${deep}"/>
+  <path d="M48 100 Q46 112 34 114 Q44 106 44 98 Z" fill="${deep}"/>
+  <path d="M72 100 Q74 112 86 114 Q76 106 76 98 Z" fill="${deep}"/>
+  <path d="M86 96 Q94 108 106 106 Q96 102 94 94 Z" fill="${deep}"/>`;
+}
+function partFlames() {
+  return `<path d="M40 26 Q37 10 47 11 Q45 19 51 23 Q52 5 61 5 Q59 15 65 21 Q69 7 77 11 Q73 19 79 26 Q60 17 40 26 Z" fill="#ff9a3d"/>
+  <path d="M49 22 Q50 12 57 12 Q56 18 61 20 Q64 12 69 14 Q66 20 69 23 Q59 18 49 22 Z" fill="#ffd23f"/>`;
+}
+
+// ---- Namens-Erkennung: Schluesselwoerter -> Arten-Merkmale ----
+// (mehrere Regeln koennen greifen: "Spark Rat King" = Ratte + Krone + Elektro)
+const SPECIES_RULES = [
+  [/rat\b|roach/i,               { c1:'#9a8878', top:null, extras:['earsRound','snout','tail'], eyes:'cute', eyeColor:'#e14b3f', mouth:'smileFangs' }],
+  [/slime|sludge/i,              { body:'drip', eyes:'cute', mouth:'open', extras:[] }],
+  [/goblin|imp\b|thug|punk|wretch/i, { top:'ears', mouth:'fangGrin' }],
+  [/bat\b/i,                    { top:'wings', mouth:'fangGrin', eyes:'slit', feet:false, body:'round' }],
+  [/drone|bot\b|\.exe|sentry|prototype|mechanism|firewall|glitch|holo/i, { eyes:'visor', top:'bolt', extras:[], mouth:'pixel' }],
+  [/golem|colossus|titan|brute|bruiser|giant|guardian|core\b/i, { body:'lump', arms:'stub', mouth:'jagged' }],
+  [/ghoul|wraith|wisp|phantom|poltergeist|ghost|spawn|husk|acolyte|herald/i, { body:'hood', feet:false, eyes:'slit', eyeColor:'#fffdf5', mouth:'open' }],
+  [/ninja|kage|ronin|pupil|blade|shadow(?! realm)/i, { extras:['scarf'], eyes:'slit', mouth:null, body:'round' }],
+  [/bear|yeti/i,                 { body:'fur', extras:['earsRound'], mouth:'underbite' }],
+  [/gull|vulture|valkyr/i,       { extras:['beak','wingsSide'], mouth:null, eyes:'angry' }],
+  [/serpent|eel\b|creeper|snake/i, { body:'drip', feet:false, arms:null, eyes:'slit', mouth:'fangGrin', extras:['tail'] }],
+  [/spider/i,                    { extras:['spiderLegs'], arms:null, mouth:'fangGrin', body:'round' }],
+  [/gear|cog|clockwork|piston|steam|turbine|welder/i, { extras:['gear'], mouth:'underbite' }],
+  [/cable|taser|spark|neon/i,    { extras:['cables'] }],
+  [/boxer|crowbar/i,             { props:['gloves'], arms:'stub' }],
+  [/knight|gladiator|champion|sentinel|warden|shogun|conductor(?!$)/i, { extras:['helmet'] }],
+  [/doll|maid|countess/i,        { extras:['pigtails'], eyes:'cute', eyeColor:'#8a6ac9', mouth:'smileFangs' }],
+  [/frost|ice\b|cryo|permafrost|zero|arctic/i, { extras:['iceSpikes'], c1:'#bfe6f5' }],
+  [/lava|magma|ember|cinder|ash|molten|furnace|vulcan|comet|meteor|nova/i, { extras:['flames'], c1:'#ff8a4d' }],
+  [/crystal|prism|geode|shard|diamond/i, { extras:['crystals'] }],
+  [/chain|anchor/i,              { extras:['chain'] }],
+  [/monkey/i,                    { extras:['earsRound','tail'], eyes:'cute', mouth:'open' }],
+  [/frog/i,                      { eyes:'cute', eyeColor:'#4fae62', mouth:'open', body:'round', c1:'#7dd68a' }],
+  [/jackal|hound|wolf/i,         { extras:['snout'], top:'ears', mouth:'fangGrin' }],
+  [/scarab|swarm/i,              { top:'antennae', extras:['wingsSide'] }],
+  [/kraken|leviathan|angler|trench/i, { extras:['tentacles'], feet:false, eyes:'cyclops', body:'drip' }],
+  [/king|emperor|sultan|lord\b|pharaoh|primus|sovereign/i, { props:['crown'] }],
+  [/butler/i,                    { props:['bowtie'], extras:['helmetNone'], eyes:'cute' }],
+  [/void|umbra|nightmare|eclipse|dusk/i, { c1:'#5c4a8a', eyes:'slit', eyeColor:'#ff5fa2' }],
+  [/sun\b|solar|rah/i,          { c1:'#ffd97a', extras:['flames'] }]
+];
+function speciesFor(name) {
+  const merged = { extras: [], props: [] };
+  for (const [re, tr] of SPECIES_RULES) {
+    if (re.test(name)) {
+      for (const k of Object.keys(tr)) {
+        if (k === 'extras' || k === 'props') merged[k] = merged[k].concat(tr[k]);
+        else if (!(k in merged)) merged[k] = tr[k];
+      }
+    }
+  }
+  return merged;
+}
+
+const V4_BODIES = ['round', 'lump', 'drip', 'spiky', 'fur'];
+const V4_EYES = ['angry', 'angry', 'cute', 'slit', 'cyclops'];
+const V4_MOUTHS = ['jagged', 'fangGrin', 'smileFangs', 'underbite'];
+const V4_TOPS = ['horns', 'antennae', 'wings', 'ears', 'hair', null];
+const V4_PROPS = ['bowtie', 'flower', null, null, null];
+
+function generatedMonster(enemy, arenaId) {
+  const [c1] = ARENA_THEMES[arenaId] || ['#d6a84f'];
+  const h = hashCode(enemy.id);
+  const isMini = enemy.type === 'miniBoss';
+  const isBoss = enemy.type === 'boss';
+  const sp = speciesFor(enemy.name || '');
+  const eyes = sp.eyes || ((isBoss || isMini) ? 'angry' : V4_EYES[(h >> 3) % V4_EYES.length]);
+  const props = (sp.props || []).slice();
+  if (isMini && !sp.extras.includes('helmet')) props.push('headband');
+  if (isBoss && !props.includes('crown')) props.push('crown');
+  if (!isBoss && !isMini && !props.length && !sp.extras.length) {
+    const p = V4_PROPS[(h >> 9) % V4_PROPS.length]; if (p) props.push(p);
+  }
+  return drawMonsterV4({
+    id: enemy.id,
+    c1: sp.c1 || (((h >> 11) % 5 === 0) ? shade(c1, 0.82) : c1),
+    accent: ACCENTS[(h >> 6) % ACCENTS.length],
+    body: sp.body || V4_BODIES[h % V4_BODIES.length],
+    eyes,
+    eyeColor: sp.eyeColor,
+    eyeDx: 14 + (h % 4), eyeY: 48 + (h % 6), eyeR: 8 + (h % 3),
+    eyeTilt: eyes === 'angry' ? 8 + (h % 8) : 0,
+    mouth: sp.mouth !== undefined ? sp.mouth : (isBoss ? 'jagged' : V4_MOUTHS[(h >> 4) % V4_MOUTHS.length]),
+    mouthW: 30 + (h % 8),
+    top: sp.top !== undefined ? sp.top : (isMini ? 'horns' : V4_TOPS[(h >> 5) % V4_TOPS.length]),
+    arms: sp.arms !== undefined ? sp.arms : ((h >> 7) % 3 === 0 ? 'stub' : 'claw'),
+    armPose: (isBoss || isMini || (h >> 8) % 2 === 0) ? 'up' : 'down',
+    feet: sp.feet,
+    extras: sp.extras,
+    props
+  });
+}
+
+
+// ---- Hauptbosse Arena 1-10 ----
+const BOSS_LOOKS = {
+  a1_boss:  { c1:'#c98a52', body:'lump',  eyes:'angry', eyeTilt:14, mouth:'jagged', mouthW:38, arms:'stub', props:['gloves'], accent:'#e14b3f' },
+  a2_boss:  { c1:'#7fb7c9', body:'lump',  eyes:'visor', eyeColor:'#66f0d0', mouth:'pixel', top:'bolt', arms:'claw', armPose:'down', accent:'#66f0d0' },
+  a3_boss:  { c1:'#8a6ac9', body:'hood',  eyes:'slit',  eyeColor:'#ffd23f', mouth:null, props:['mask'], arms:'claw', armPose:'up', accent:'#ffd23f', feet:false, eyeY:48 },
+  a4_boss:  { c1:'#ff7a3d', body:'spiky', eyes:'slit',  eyeColor:'#fff3c4', mouth:'jagged', mouthW:40, top:'horns', arms:'claw', armPose:'up', accent:'#ffd23f', eyeY:50, mouthY:70 },
+  a5_boss:  { c1:'#bdeaf7', body:'round', eyes:'angry', eyeTilt:8, mouth:'underbite', props:['captain','beard'], arms:'stub', accent:'#4d9de0', eyeY:48, mouthY:66 },
+  a6_boss:  { c1:'#7dd68a', body:'drip',  eyes:'angry', eyeTilt:10, eyeR:10, mouth:'jagged', mouthW:36, props:['leaves'], arms:'claw', armPose:'up', accent:'#ffd23f' },
+  a7_boss:  { c1:'#b9aee0', body:'hood',  eyes:'slit',  eyeColor:'#fff', mouth:'fangGrin', props:['conductor'], arms:'claw', armPose:'down', accent:'#f4c95d', feet:false, eyeY:50, mouthY:68 },
+  a8_boss:  { c1:'#ffb75a', body:'pearNA',eyes:'cyclops', eyeColor:'#ff5fa2', eyeR:13, eyeY:52, mouth:'smileFangs', mouthY:74, props:['pharaoh'], arms:'stub', accent:'#f4c95d' },
+  a9_boss:  { c1:'#3d5166', body:'spiky', eyes:'visor', eyeColor:'#ff5fa2', mouth:'pixel', top:'antennae', arms:'claw', armPose:'up', accent:'#66f0d0', eyeY:48, mouthY:68 },
+  a10_boss: { c1:'#e8f0fa', body:'fur',   eyes:'angry', eyeTilt:12, mouth:'fangGrin', top:'stormWings', props:['crown'], arms:'claw', armPose:'up', accent:'#4d9de0' }
+};
+function bossArt(id) {
+  const cfg = BOSS_LOOKS[id];
+  if (!cfg) return null;
+  const o = Object.assign({ id }, cfg);
+  if (!['round','lump','drip','spiky','fur','hood'].includes(o.body)) o.body = 'round';
+  return drawMonsterV4(o);
+}
+
+
+const O = '#171226';
+function frame(inner, aura) {
+  const fid = 'af' + Math.abs(aura.split('').reduce((a,c)=>a+c.charCodeAt(0),0));
+  return `<svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
+  <defs><filter id="${fid}" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="5"/></filter></defs>
+  <circle cx="60" cy="60" r="44" fill="${aura}" opacity=".3" filter="url(#${fid})">
+    <animate attributeName="opacity" values=".22;.45;.22" dur="2.8s" repeatCount="indefinite"/>
+  </circle>
+  <circle cx="60" cy="60" r="52" fill="${aura}" opacity=".18"/>
+  <circle cx="60" cy="60" r="52" fill="none" stroke="${aura}" stroke-width="2.5" opacity=".5"/>
+  <g stroke="${aura}" stroke-width="3" stroke-linecap="round" opacity=".55">
+    <line x1="60" y1="4" x2="60" y2="14"/><line x1="60" y1="106" x2="60" y2="116"/>
+    <line x1="4" y1="60" x2="14" y2="60"/><line x1="106" y1="60" x2="116" y2="60"/>
+    <line x1="20" y1="20" x2="27" y2="27"/><line x1="93" y1="93" x2="100" y2="100"/>
+    <line x1="100" y1="20" x2="93" y2="27"/><line x1="27" y1="93" x2="20" y2="100"/>
+  </g>
+  ${inner}
+</svg>`;
+}
+const ARTIFACT_ART = {
+  'Rostige Hantel': frame(`
+    <rect x="18" y="42" width="20" height="36" rx="6" fill="#8a5a34" stroke="${O}" stroke-width="3.4"/>
+    <rect x="82" y="42" width="20" height="36" rx="6" fill="#8a5a34" stroke="${O}" stroke-width="3.4"/>
+    <rect x="34" y="53" width="52" height="14" rx="7" fill="#c98a52" stroke="${O}" stroke-width="3.4"/>
+    <rect x="22" y="46" width="6" height="10" rx="3" fill="#e0b184"/>
+    <rect x="86" y="46" width="6" height="10" rx="3" fill="#e0b184"/>
+    <circle cx="52" cy="48" r="3" fill="#5a3a1f"/><circle cx="70" cy="72" r="2.4" fill="#5a3a1f"/>`, '#c98a52'),
+  'Neonband': frame(`
+    <path d="M60 26 C86 26 96 44 92 62 C89 80 76 92 60 92 C44 92 31 80 28 62 C24 44 34 26 60 26 Z" fill="none" stroke="${O}" stroke-width="15" stroke-linejoin="round"/>
+    <path d="M60 26 C86 26 96 44 92 62 C89 80 76 92 60 92 C44 92 31 80 28 62 C24 44 34 26 60 26 Z" fill="none" stroke="#57e6ff" stroke-width="9"/>
+    <path d="M40 34 C50 28 62 27 72 31" stroke="#d5f8ff" stroke-width="4" fill="none" stroke-linecap="round"/>
+    <path d="M60 92 L52 108 L60 102 L68 110 Z" fill="#ff5fa2" stroke="${O}" stroke-width="3"/>`, '#57e6ff'),
+  'Gürtel-Artefakt': frame(`
+    <path d="M14 52 Q60 40 106 52 L106 70 Q60 58 14 70 Z" fill="#3a2030" stroke="${O}" stroke-width="3.4"/>
+    <rect x="40" y="42" width="40" height="34" rx="8" fill="#f4c95d" stroke="${O}" stroke-width="3.4"/>
+    <rect x="47" y="49" width="26" height="20" rx="5" fill="#e14b3f" stroke="${O}" stroke-width="3"/>
+    <path d="M44 46 Q52 43 60 44" stroke="#fbe9b0" stroke-width="3.4" fill="none" stroke-linecap="round"/>
+    <circle cx="60" cy="59" r="5" fill="#fbe9b0" stroke="${O}" stroke-width="2.4"/>`, '#f4c95d'),
+  'Glutkern': frame(`
+    <path d="M60 18 C70 32 84 36 84 56 C84 74 74 86 60 86 C46 86 36 74 36 56 C36 44 44 40 46 30 C52 38 54 40 56 36 C58 30 58 24 60 18 Z" fill="#ff9a3d" stroke="${O}" stroke-width="3.4" stroke-linejoin="round"/>
+    <path d="M60 44 C66 52 72 54 72 64 C72 74 66 80 60 80 C54 80 48 74 48 64 C48 56 54 52 60 44 Z" fill="#ffd23f"/>
+    <circle cx="60" cy="68" r="6" fill="#fff3c4"/>
+    <ellipse cx="60" cy="96" rx="22" ry="5" fill="#7a2412" opacity=".55"/>`, '#ff9a3d'),
+  'Frost-Medaille': frame(`
+    <path d="M42 20 L78 20 L74 40 L46 40 Z" fill="#3f7ea6" stroke="${O}" stroke-width="3.4"/>
+    <circle cx="60" cy="66" r="28" fill="#bdeaf7" stroke="${O}" stroke-width="3.4"/>
+    <circle cx="60" cy="66" r="20" fill="#e8f8fd" stroke="#7cc3dd" stroke-width="2.5"/>
+    <path d="M60 52 L60 80 M48 59 L72 73 M72 59 L48 73" stroke="#3f7ea6" stroke-width="4" stroke-linecap="round"/>
+    <path d="M46 54 Q52 48 60 47" stroke="#ffffff" stroke-width="3.4" fill="none" stroke-linecap="round"/>`, '#8fd7e8'),
+  'Jade-Artefakt': frame(`
+    <path d="M60 18 L88 44 L74 92 L46 92 L32 44 Z" fill="#4fae62" stroke="${O}" stroke-width="3.4" stroke-linejoin="round"/>
+    <path d="M60 18 L60 92 M32 44 L88 44" stroke="#1f5a34" stroke-width="3"/>
+    <path d="M60 18 L88 44 L60 44 Z" fill="#7dd68a"/>
+    <path d="M40 34 L52 24" stroke="#c9f2d4" stroke-width="3.6" stroke-linecap="round"/>`, '#7dd68a'),
+  'Geistermünze': frame(`
+    <circle cx="60" cy="60" r="32" fill="#8a7ab8" stroke="${O}" stroke-width="3.4"/>
+    <circle cx="60" cy="60" r="24" fill="#b9aee0" stroke="#5c4f8a" stroke-width="2.5"/>
+    <path d="M60 44 C68 44 72 50 72 58 L72 72 L68 68 L64 73 L60 69 L56 73 L52 68 L48 72 L48 58 C48 50 52 44 60 44 Z" fill="#efe9ff" stroke="${O}" stroke-width="2.6"/>
+    <circle cx="55" cy="56" r="2.6" fill="#332b52"/><circle cx="65" cy="56" r="2.6" fill="#332b52"/>
+    <path d="M40 44 Q46 36 56 34" stroke="#e2dbff" stroke-width="3.4" fill="none" stroke-linecap="round"/>`, '#b9aee0'),
+  'Sonnen-Siegel': frame(`
+    <circle cx="60" cy="60" r="26" fill="#ffd97a" stroke="${O}" stroke-width="3.4"/>
+    <circle cx="60" cy="60" r="17" fill="#ffbe4d" stroke="#b7791f" stroke-width="2.5"/>
+    <g fill="#ffd97a" stroke="${O}" stroke-width="2.8" stroke-linejoin="round">
+      <path d="M60 16 L66 32 L54 32 Z"/><path d="M60 104 L54 88 L66 88 Z"/>
+      <path d="M16 60 L32 54 L32 66 Z"/><path d="M104 60 L88 66 L88 54 Z"/>
+    </g>
+    <path d="M50 52 Q56 46 64 46" stroke="#fff3c4" stroke-width="3.4" fill="none" stroke-linecap="round"/>`, '#ffd97a'),
+  'Datenkern': frame(`
+    <path d="M60 20 L92 38 L92 82 L60 100 L28 82 L28 38 Z" fill="#173a4a" stroke="${O}" stroke-width="3.4" stroke-linejoin="round"/>
+    <path d="M60 20 L92 38 L60 56 L28 38 Z" fill="#215066"/>
+    <circle cx="60" cy="66" r="13" fill="#66f0d0" stroke="${O}" stroke-width="3"/>
+    <circle cx="60" cy="66" r="5.5" fill="#eafffa"/>
+    <path d="M60 56 L60 34 M42 74 L34 78 M78 74 L86 78" stroke="#66f0d0" stroke-width="3.4" stroke-linecap="round"/>`, '#66f0d0'),
+  'Sturmfeder': frame(`
+    <path d="M64 14 C46 30 34 56 40 92 L48 88 C46 60 56 36 72 20 Z" fill="#e8f0fa" stroke="${O}" stroke-width="3.4" stroke-linejoin="round"/>
+    <path d="M50 82 C50 60 58 40 70 26" stroke="#9db8d6" stroke-width="3" fill="none"/>
+    <path d="M40 92 L30 106" stroke="${O}" stroke-width="5" stroke-linecap="round"/>
+    <path d="M74 46 L60 70 L70 70 L58 92" fill="none" stroke="#ffd23f" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>`, '#e8f0fa')
+};
+
+
+const A110 = [
+  {id:1,name:'Asphalt Yard',n:['Rookie Slime','Rust Rat','Street Goblin'],mb:'Crowbar Twins',boss:'Iron Belly'},
+  {id:2,name:'Neon Gym District',n:['Cable Punk','Chrome Boxer','Dumbbell Drone'],mb:'Protein Golem',boss:'Neon Crusher'},
+  {id:3,name:'Rooftop Dojo',n:['Shadow Pupil','Wind Blade','Paper Oni'],mb:'Lantern Ronin',boss:'Master Kage'},
+  {id:4,name:'Scrap Foundry',n:['Slag Imp','Gear Hound','Molten Bat'],mb:'Piston Bruiser',boss:'Furnace King'},
+  {id:5,name:'Frost Docks',n:['Ice Longshoreman','Frost Gull','Chain Yeti'],mb:'Anchor Bear',boss:'Captain Permafrost'},
+  {id:6,name:'Jungle Ruins',n:['Vine Creeper','Stone Monkey','Dart Frogman'],mb:'Totem Guardian',boss:'Emerald Colossus'},
+  {id:7,name:'Midnight Subway',n:['Rail Ghoul','Ticket Wraith','Spark Rat King'],mb:'Turnstile Titan',boss:'The Conductor'},
+  {id:8,name:'Desert Colosseum',n:['Sand Gladiator','Scarab Swarm','Mirage Jackal'],mb:'Obsidian Champion',boss:"Sun Emperor Rah'Kar"},
+  {id:9,name:'Cyber Undercity',n:['Glitch Runner','Holo Thug','Taser Spider'],mb:'Firewall Warden',boss:'NULL.EXE'},
+  {id:10,name:'Sky Fortress',n:['Storm Valkyr','Turbine Imp','Cloud Serpent'],mb:'Thunder Sentinel',boss:'General Stratos'}
+];
+const A1125 = {
+  11:{name:'Volcanic Pit',n:['Ash Wretch','Ember Crawler','Cinder Hound'],mb:'Magma Brute',boss:'Vulcan Devourer'},
+  12:{name:'Sunken Temple',n:['Coral Wraith','Drowned Acolyte','Silt Serpent'],mb:'Temple Warden',boss:'Abyssal Pharaoh'},
+  13:{name:'Crystal Caverns',n:['Shard Imp','Geode Bat','Prism Spider'],mb:'Crystal Sentinel',boss:'Diamond Tyrant'},
+  14:{name:'Haunted Manor',n:['Phantom Butler','Cursed Doll','Wailing Maid'],mb:'Manor Poltergeist',boss:'The Countess'},
+  15:{name:'Toxic Wasteland',n:['Sludge Crawler','Rad Roach','Mutant Vulture'],mb:'Barrel Golem',boss:'Toxic Overlord'},
+  16:{name:'Samurai Harbor',n:['Ronin Deckhand','Anchor Ninja','Storm Sailor'],mb:'Harbor Shogun',boss:'Tsunami Blade'},
+  17:{name:'Arctic Lab',n:['Frost Drone','Cryo Trooper','Ice Golem Pup'],mb:'Prototype X',boss:'Dr. Absolute Zero'},
+  18:{name:'Mirage Bazaar',n:['Sand Merchant','Illusion Thief','Genie Wisp'],mb:'Mirage Broker',boss:'Sultan of Dust'},
+  19:{name:'Clockwork City',n:['Gear Sprite','Cog Sentry','Steam Piper'],mb:'Clockwork Baron',boss:'The Grand Mechanism'},
+  20:{name:'Abyssal Trench',n:['Anglerling','Trench Crab','Void Eel'],mb:'Leviathan Spawn',boss:'The Kraken Below'},
+  21:{name:'Star Foundry',n:['Comet Shard','Nova Welder','Meteor Drone'],mb:'Forge Custodian',boss:'Starforged Titan'},
+  22:{name:'Shadow Realm',n:['Umbra Wisp','Void Stalker','Nightmare Husk'],mb:'Duskbound Reaper',boss:'Lord of the Void'},
+  23:{name:'Titan Graveyard',n:['Bone Shard Colossus','Rust Titan Hand','Grave Wisp'],mb:'Fallen Titan Core',boss:'The Last Giant'},
+  24:{name:'Eclipse Arena',n:['Eclipse Knight','Solar Wraith','Umbral Gladiator'],mb:'Twilight Champion',boss:'Eclipse Sovereign'},
+  25:{name:'The Final Gate',n:['Gatekeeper Wisp','Primus Acolyte','Herald of Primus'],mb:'Herald Ascended',boss:'Push God Primus'}
+};
+function cell(svg, label, color) {
+  return '<div style="width:104px;text-align:center"><div>'+svg+'</div><div style="font-size:9px;color:'+color+';font-weight:700;margin-top:2px;line-height:1.25">'+label+'</div></div>';
+}
+function artFor2(id, name, type, arena) { return bossArt(id) || generatedMonster({id, name, type}, arena); }
+let out = '';
+for (const ar of A110) {
+  out += '<h3 style="color:#516f9f;margin:18px 0 6px">Arena '+ar.id+' · '+ar.name+'</h3><div style="display:flex;gap:6px;flex-wrap:wrap;align-items:flex-end">';
+  ar.n.forEach((n,i)=> out += cell(artFor2('a'+ar.id+'_n'+i, n, 'normal', ar.id), n, '#a9a29a'));
+  out += cell(artFor2('a'+ar.id+'_mb', ar.mb, 'miniBoss', ar.id), ar.mb+' (Mini-Boss)', '#e06f2f');
+  out += cell(artFor2('a'+ar.id+'_boss', ar.boss, 'boss', ar.id), ar.boss+' (BOSS)', '#ff7a6f');
+  out += '</div>';
+}
+for (let id=11; id<=25; id++) {
+  const d = A1125[id];
+  out += '<h3 style="color:#516f9f;margin:18px 0 6px">Arena '+id+' · '+d.name+'</h3><div style="display:flex;gap:6px;flex-wrap:wrap;align-items:flex-end">';
+  d.n.forEach((n,i)=> out += cell(artFor2('a'+id+'_n'+i, n, 'normal', id), n, '#a9a29a'));
+  out += cell(artFor2('a'+id+'_mb', d.mb, 'miniBoss', id), d.mb+' (Mini-Boss)', '#e06f2f');
+  out += cell(artFor2('a'+id+'_boss', d.boss, 'boss', id), d.boss+' (BOSS)', '#ff7a6f');
+  out += '</div>';
+}
+out += '<h3 style="color:#516f9f;margin:20px 0 6px">Artefakte (mit Glow)</h3><div style="display:flex;gap:8px;flex-wrap:wrap">';
+for (const [name, svg] of Object.entries(ARTIFACT_ART)) out += cell(svg, name, '#f1c86b');
+out += '</div>';
+document.getElementById('out').innerHTML = out;
+</script></body></html>
